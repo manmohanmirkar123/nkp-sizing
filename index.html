@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>NKP self-managed sizing</title>
-<meta name="claude:search" content="Sizing calculator for a Nutanix Kubernetes Platform (NKP) self-managed management cluster. Starts from the Pro and Ultimate minimums. Change control plane and worker node counts, vCPU, memory and disk, and see cluster totals, a drawing of every VM, minimum checks and CLI sizing flags, and download the plan as an Excel workbook. White page with a green band. Also called an NKP capacity planner or Kubernetes sizing dashboard.">
+<title>NKP cluster sizing</title>
+<meta name="claude:search" content="Sizing calculator for Nutanix Kubernetes Platform (NKP) clusters. Size a self-managed management cluster, add managed clusters, and give each one app and GPU node pools. Shows vCPU, memory, GPU and worker vCPU license totals, a drawing of every VM and minimum checks, and downloads an Excel workbook. White page with a green band. Also called an NKP capacity planner or Kubernetes sizing dashboard.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#07130d);--ink:light-dark(#0b0b10,#eafaf2);--soft:light-dark(#eafaf2,#10251a);--line:light-dark(#b9cfc3,#2c4a3a);--sub:light-dark(#46534c,#a9c4b6);--go:#00a862;--bad:light-dark(#b3261e,#ff9d94)}
@@ -23,16 +23,20 @@ button,input{font:inherit;color:inherit}button{cursor:pointer;min-height:44px}[h
 .hero{background:var(--go);color:#0b0b10}.hero :focus-visible{outline-color:#0b0b10}
 .big{display:flex;flex-wrap:wrap;gap:8px 48px;align-items:end}
 .big .n{font-size:clamp(56px,11vw,112px);line-height:.95;font-weight:700}.big span{display:block;font-weight:600}
+.list{display:grid;gap:8px;margin-top:28px}.cl{display:grid;grid-template-columns:minmax(0,2fr) repeat(3,minmax(0,1fr));gap:4px 12px;align-items:center;text-align:left;width:100%;padding:12px 16px;border:1.5px solid #0b0b10;border-radius:8px;background:none}
+.ci{display:flex;gap:8px}.ci .cl{flex:1}.rmc{flex:none;border:1.5px solid #0b0b10;border-radius:8px;background:none;padding:0 14px;font-weight:600}
+.cl[aria-pressed=true]{background:#0b0b10;color:#fff}.cl b{overflow-wrap:anywhere}.cl small{display:block;font-weight:400;font-size:14px}.hero .acts button{border-color:#0b0b10}
+@media(max-width:560px){.ci{flex-direction:column;gap:4px}.rmc{align-self:flex-end;border:0;text-decoration:underline}.cl{grid-template-columns:repeat(3,auto);justify-content:space-between}.cl b{grid-column:1/-1}}
 .rack{display:grid;gap:18px;margin-top:28px}.rack b{display:block;margin-bottom:8px}
 .vms{display:flex;flex-wrap:wrap;gap:8px}
 .vm{background:#0b0b10;color:#fff;border-radius:6px;padding:10px;font-size:13px;line-height:1.35;width:112px}
 .cores{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:3px;margin:6px 0}.cores i{height:8px;background:#5df0ae;border-radius:1px}
 .more{align-self:center;font-weight:600}
 </style>
-<header class="band top"><h1>NKP self-managed cluster sizing</h1><p>Management cluster on Nutanix AHV. Starts at the Pro and Ultimate minimums. Adjust the nodes to fit.</p>
+<header class="band top"><h1>NKP cluster sizing</h1><p>Self-managed and managed clusters on Nutanix AHV. Each one starts at the Pro and Ultimate minimums.</p><p style="font-size:14px">Version 1.6</p>
 <div class="acts"><button id="xlsx">Download Excel</button><button id="reset">Reset to minimums</button></div><p id="msg" role="status"></p></header>
-<section class="band hero" aria-label="Cluster total"><div class="big" aria-live="polite"><div><div class="n" id="cpu"></div><span>vCPU</span></div><div><div class="n" id="mem"></div><span>GiB memory</span></div></div>
-<div class="rack"><div><b id="cl"></b><div class="vms" id="cv"></div></div><div><b id="wl"></b><div class="vms" id="wv"></div></div></div></section>
+<section class="band hero" aria-label="Cluster total"><div class="big" aria-live="polite"><div><div class="n" id="cpu"></div><span>vCPU</span></div><div><div class="n" id="mem"></div><span>GiB memory</span></div><div><div class="n" id="lic"></div><span>NKP licenses (worker vCPU)</span></div><div id="gpub" hidden><div class="n" id="gpu"></div><span>GPUs</span></div></div>
+<div class="list" id="list"></div><div class="acts"><button id="addc">Add managed cluster</button></div><p id="cmsg" role="status"></p><div class="rack" id="rack"></div></section>
 
 <style>
 .edit{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px 48px}
@@ -43,113 +47,198 @@ fieldset{border:0;margin:0;padding:0}legend{font:500 22px "Space Grotesk",Inter,
 .step input{width:64px;height:44px;text-align:center;border:1px solid var(--line);border-inline:0;background:var(--bg);border-radius:0;appearance:textfield;-moz-appearance:textfield}
 .step input::-webkit-inner-spin-button{appearance:none;-webkit-appearance:none}
 .row input[type=checkbox]{width:26px;height:26px;accent-color:var(--go);flex:none}
+.hd{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:42px}.hd h3{font-size:22px}.cp fieldset{transition:opacity .15s}.cp fieldset:disabled{opacity:.5}.cp fieldset:disabled button{cursor:not-allowed}
+.top2{flex-wrap:wrap}.cn{display:flex;align-items:center;gap:10px}.cn .txt{width:210px}.add{margin:32px 0 40px;background:var(--soft);border-radius:8px;padding:20px}.add h3{font-size:22px}.acts button[data-add]{background:var(--bg)}
+.rm{border:0;background:none;text-decoration:underline;padding:0 4px;font-weight:600}.txt{width:min(210px,58%);height:44px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 12px}
+.vm b{display:block;margin:0;color:#5df0ae}
+.need{background:var(--soft);padding:12px;font-weight:600}
+.lock{display:flex;align-items:center;gap:8px;min-height:40px;cursor:pointer}.lock input{width:24px;height:24px;accent-color:var(--go);margin:0}
 #checks{list-style:none;margin:24px 0 0;padding:16px 20px;background:var(--soft);border-radius:8px}#checks li+li{margin-top:6px}#checks .bad{color:var(--bad);font-weight:600}
 @media(max-width:640px){.edit{grid-template-columns:minmax(0,1fr)}}
 </style>
-<section class="band"><div class="edit" id="edit"></div><ul id="checks" aria-live="polite"></ul></section>
+<section class="band"><div class="hd top2"><div><h2 id="kind"></h2></div><label class="cn" for="cname">Name <input class="txt" id="cname" maxlength="30" autocomplete="off" spellcheck="false"></label></div>
+<div class="acts" style="margin:8px 0 20px"><button id="dup">Duplicate cluster</button></div>
+<div class="edit" id="edit"></div>
+<div class="add"><h3>Add a worker node pool to this cluster</h3><div class="acts"><button data-add="app">Add app pool</button><button data-add="gpu">Add GPU pool</button></div><p id="pmsg" role="status"></p></div>
+<h2>All clusters</h2><div class="edit" id="plan" style="margin-top:16px"></div><ul id="checks" aria-live="polite"></ul></section>
 
 <style>
-.res{background:var(--soft)}.figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px;margin-top:20px}
+.res{background:var(--soft)}.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:20px;margin-top:20px}
 .figs>div{border-top:2px solid var(--ink);padding-top:10px}.figs .n{font-size:26px;margin:4px 0}.figs small{font-size:14px;color:var(--sub);display:block}
-@media(max-width:760px){.figs{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.cmd{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px}
-.cmd button{border:0;border-radius:8px;background:var(--ink);color:var(--bg);padding:0 18px;font-weight:600}
-pre{overflow-x:auto;background:#0b0b10;color:#eafaf2;border-radius:8px;padding:16px;font-size:14px;line-height:1.6}
+@media(max-width:640px){.figs{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .src{color:var(--sub);font-size:15px}.src p+p{margin-top:10px}a{color:inherit}
 </style>
+<style>
+.eq{margin:18px 0}.lr{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) auto;gap:12px;align-items:center;border-top:1px solid var(--line);padding:10px 16px;overflow-wrap:anywhere}
+.lr .n{font-size:26px;text-align:right}.lr.sum{background:var(--go);color:#0b0b10;border:0;border-radius:8px}.lr.sum .n{font-size:40px;font-weight:700}
+</style>
+<section class="band" style="border-top:1px solid var(--line)"><h2>NKP licenses required</h2><p style="margin-top:8px">NKP Pro and Ultimate are licensed on the vCPUs of the worker nodes.</p>
+<div class="eq" id="eq"></div>
+<p>The control plane needs no license. Every worker pool in every cluster counts, including app and GPU pools. Adding a worker or giving workers more vCPU raises the count. Memory and disk don't change it.</p></section>
 <section class="band res"><h2>What to reserve on the Nutanix cluster</h2><div class="figs" id="figs"></div></section>
-<section class="band"><div class="cmd"><h2>Sizing flags for the NKP CLI</h2><button id="copy">Copy flags</button></div><pre id="out" tabindex="0"></pre>
-<p class="src">Add your Prism endpoint, subnet, VIP, image and storage container flags before running.</p></section>
-<section class="band src" style="border-top:1px solid var(--line)"><p>Minimums are for NKP 2.17. Confirm them against the <a href="https://portal.nutanix.com/page/documents/details?targetId=Nutanix-Kubernetes-Platform-v2_19%3Atop-resource-req-c.html">Nutanix resource requirements</a> for your release.</p>
-<p>Headroom and the upgrade allowance are planning assumptions, not Nutanix requirements. Persistent volumes, load on platform apps and Prism CVM overhead are not included.</p></section>
+
+<section class="band src" style="border-top:1px solid var(--line)"><p>Minimums match the <a href="https://portal.nutanix.com/page/documents/details?targetId=Nutanix-Kubernetes-Platform-v2_19:top-resource-req-pro-and-ultimate-cluster-min-r.html">Nutanix Pro and Ultimate requirements for NKP 2.19</a>, checked 29 December 2026. Check again for other releases.</p>
+<p>NKP on VMs is <a href="https://www.nutanix.com/products/cloud-platform/software-options">licensed by worker node vCPU</a>. The count covers every cluster on this page. NKP Full Stack is counted by physical core instead.</p>
+<p>The reserve figures assume all clusters run on the same Nutanix cluster. Headroom and the upgrade allowance are planning assumptions, not Nutanix requirements. App and GPU pools open with example values. GPU vendor software licenses, persistent volumes, load on platform apps and Prism CVM overhead are not included.</p></section>
 
 <script>
 {
 const $=i=>document.getElementById(i);
-const P={cn:3,cc:4,cm:16,cd:80,wn:4,wc:8,wm:32,wd:80};
+// Pro and Ultimate minimums: management cluster, managed cluster
+const MIN={mgmt:{cn:3,cc:4,cm:16,cd:80,wn:4,wc:8,wm:32,wd:80},managed:{cn:3,cc:4,cm:12,cd:80,wn:4,wc:8,wm:12,wd:80}};
+const KIND={mgmt:'Management cluster',managed:'Managed cluster'},POOL={mgmt:'platform pool',managed:'default pool'},NAMES=['prod','uat','dr','dev'];
+// label, min, max, step
 const F={cn:['Nodes',1,9,2],cc:['vCPU per node',1,64,2],cm:['Memory per node, GiB',2,512,4],cd:['Disk per node, GiB',40,2000,20],wn:['Nodes',1,100,1],wc:['vCPU per node',1,128,2],wm:['Memory per node, GiB',2,1024,8],wd:['Disk per node, GiB',40,4000,20],hr:['Headroom, %',0,100,5]};
-let s={...P,hr:20,up:true};
-const clean=d=>{const o={...s};if(!d||typeof d!=='object')return o;if(typeof d.up==='boolean')o.up=d.up;for(const k in F)if(Number.isFinite(d[k]))o[k]=Math.min(F[k][2],Math.max(F[k][1],Math.round(d[k])));return o};
-const row=k=>`<div class="row"><label for="${k}">${F[k][0]}</label><div class="step"><button data-k="${k}" data-d="-1" aria-label="Decrease ${F[k][0]}">−</button><input id="${k}" type="number" inputmode="numeric" min="${F[k][1]}" max="${F[k][2]}"><button data-k="${k}" data-d="1" aria-label="Increase ${F[k][0]}">+</button></div></div>`;
-$('edit').innerHTML=`<fieldset><legend>Control plane</legend>${['cn','cc','cm','cd'].map(row).join('')}</fieldset><fieldset><legend>Workers</legend>${['wn','wc','wm','wd'].map(row).join('')}</fieldset><fieldset><legend>Planning allowance</legend>${row('hr')}</fieldset><fieldset><legend>Rolling upgrade</legend><div class="row"><label for="up">Room for one extra control plane and one extra worker VM</label><input type="checkbox" id="up"></div></fieldset>`;
-const f=n=>n.toLocaleString('en-IN');
-const vms=(n,c,m)=>Array.from({length:Math.min(n,12)},()=>`<div class="vm">${c} vCPU<div class="cores">${'<i></i>'.repeat(Math.min(c,32))}</div>${m} GiB</div>`).join('')+(n>12?`<span class="more">+${n-12} more</span>`:'');
-function draw(){
- const {cn,cc,cm,cd,wn,wc,wm,wd,hr,up}=s,m=P,u=up?1:0,h=1+hr/100;
- const cpu=cn*cc+wn*wc,mem=cn*cm+wn*wm,disk=cn*cd+wn*wd;
- const r=(x,a,b)=>Math.ceil(((x+u*(a+b))*(100+hr))/100);
- for(const k in F)if(document.activeElement!==$(k))$(k).value=s[k];
- $('up').checked=up;
- $('cpu').textContent=f(cpu);$('mem').textContent=f(mem);
- $('cl').textContent=`Control plane: ${cn} VM${cn>1?'s':''}, ${f(cn*cc)} vCPU, ${f(cn*cm)} GiB`;$('wl').textContent=`Workers: ${wn} VM${wn>1?'s':''}, ${f(wn*wc)} vCPU, ${f(wn*wm)} GiB`;
- $('cv').innerHTML=vms(cn,cc,cm);$('wv').innerHTML=vms(wn,wc,wm);
- const L={cn:'control plane nodes',cc:'vCPU per control plane node',cm:'GiB memory per control plane node',cd:'GiB disk per control plane node',wn:'worker nodes',wc:'vCPU per worker',wm:'GiB memory per worker',wd:'GiB disk per worker'};
- const bad=Object.keys(L).filter(k=>s[k]<m[k]).map(k=>`Below the minimum: ${s[k]} ${L[k]}, needs ${m[k]}.`);
- if(cn%2===0)bad.push(`Use an odd number of control plane nodes. ${cn} tolerates no more failures than ${cn-1}.`);
- const ok=bad.length?[]:[`Meets every Pro and Ultimate minimum.`];
- $('checks').innerHTML=bad.map(x=>`<li class="bad">${x}</li>`).join('')+ok.map(x=>`<li>${x}</li>`).join('');
- $('figs').innerHTML=[['vCPU to reserve',f(r(cpu,cc,wc)),`${hr}% headroom${up?' and upgrade VMs':''}`],['Memory to reserve',f(r(mem,cm,wm))+' GiB',`${hr}% headroom${up?' and upgrade VMs':''}`],['Node disk to reserve',f(r(disk,cd,wd))+' GiB',`${f(disk)} GiB for the running nodes`],['One worker down',wn>1?`${f((wn-1)*wc)} vCPU`:'No workers',wn>1?`${f((wn-1)*wm)} GiB worker memory left`:'Platform apps stop']].map(x=>`<div>${x[0]}<div class="n">${x[1]}</div><small>${x[2]}</small></div>`).join('');
- $('out').textContent=['nkp create cluster nutanix','  --self-managed',`  --control-plane-replicas ${cn}`,`  --control-plane-vcpus ${cc}`,`  --control-plane-memory ${cm}`,`  --control-plane-disk-size ${cd}`,`  --worker-replicas ${wn}`,`  --worker-vcpus ${wc}`,`  --worker-memory ${wm}`,`  --worker-disk-size ${wd}`].join(' \\\n');
- try{localStorage.setItem('nkp-sizing',JSON.stringify(s))}catch{}
+const Q={n:['Nodes',1,100,1],c:['vCPU per node',1,128,2],m:['Memory per node, GiB',2,2048,8],d:['Disk per node, GiB',40,8000,20],g:['GPUs per node',1,16,1]};
+const NEW={app:{n:3,c:8,m:32,d:80,g:0},gpu:{n:1,c:16,m:40,d:300,g:1}},MAX=8;
+const T={app:'App pool',gpu:'GPU pool'};
+const fresh=(kind,id,name)=>({id,kind,name,...MIN[kind],cpe:false,pools:[]});
+let s={v:4,hr:20,up:false,cur:'c0',clusters:[fresh('mgmt','c0','nkp-mgmt')]},gone=null;
+const cur=()=>s.clusters.find(c=>c.id===s.cur)??s.clusters[0];
+const setCur=o=>{const id=cur().id;s={...s,clusters:s.clusters.map(c=>c.id===id?{...c,...o}:c)}};
+const lim=(r,x)=>Math.min(r[2],Math.max(r[1],Math.round(x)));
+const slug=x=>String(x).toLowerCase().replace(/[^a-z0-9-]+/g,'-').replace(/^[^a-z]+|-+$/g,'').slice(0,30);
+const gname=x=>String(x??'').replace(/[^\w .()-]/g,'').slice(0,40);
+function cleanPool(p,i){const t=p?.t==='gpu'?'gpu':'app',o={id:/^p\d+$/.test(p?.id)?p.id:'p'+(i+1),t,name:slug(p?.name??'')||t+'-pool',gm:gname(p?.gm)};for(const k in Q)o[k]=Number.isFinite(p?.[k])?lim(Q[k],p[k]):NEW[t][k];if(t==='app')o.g=0;return o}
+const cname=x=>{const n=slug(x)||'cluster';return n==='summary'||n==='history'?n+'-cluster':n}; // both names are taken in Excel
+function cleanCluster(d,i){const kind=i?'managed':'mgmt',o=fresh(kind,i?(/^c[1-9]\d*$/.test(d?.id)?d.id:'c'+i):'c0',cname(d?.name??(i?'cluster-'+i:'nkp-mgmt')));if(typeof d?.cpe==='boolean')o.cpe=d.cpe;for(const k in MIN.mgmt)if(Number.isFinite(d?.[k]))o[k]=lim(F[k],d[k]);if(Array.isArray(d?.pools))o.pools=d.pools.slice(0,MAX).map(cleanPool);return o}
+const clean=d=>{const o={...s};if(!d||typeof d!=='object')return o;if(typeof d.up==='boolean')o.up=d.up;if(Number.isFinite(d.hr))o.hr=lim(F.hr,d.hr);
+ o.clusters=Array.isArray(d.clusters)&&d.clusters.length?d.clusters.slice(0,MAX).map(cleanCluster):[cleanCluster(d,0)]; // older saves held one cluster
+ o.cur=o.clusters.some(c=>c.id===d.cur)?d.cur:'c0';return o};
+const step=(id,r,at)=>`<div class="row"><label for="${id}">${r[0]}</label><div class="step"><button ${at} data-d="-1" aria-label="Decrease ${r[0]}">−</button><input id="${id}" type="number" inputmode="numeric" min="${r[1]}" max="${r[2]}"><button ${at} data-d="1" aria-label="Increase ${r[0]}">+</button></div></div>`;
+const row=k=>step(k,F[k],`data-k="${k}"`);
+$('plan').innerHTML=`<fieldset><legend>Planning allowance</legend>${row('hr')}</fieldset><fieldset><legend>Rolling upgrade</legend><div class="row"><label for="up">Room for one extra control plane VM and one extra VM in each worker pool, in every cluster</label><input type="checkbox" id="up"></div></fieldset>`;
+const f=n=>n.toLocaleString('en-IN'),pl=(n,w)=>`${f(n)} ${w}${n===1?'':'s'}`;
+const all=d=>[{id:'w',t:'base',name:POOL[d.kind],n:d.wn,c:d.wc,m:d.wm,d:d.wd,g:0},...d.pools];
+const vms=(n,c,m,g)=>Array.from({length:Math.min(n,12)},()=>`<div class="vm">${c} vCPU<div class="cores">${'<i></i>'.repeat(Math.min(c,32))}</div>${m} GiB${g?`<b>${pl(g,'GPU')}</b>`:''}</div>`).join('')+(n>12?`<span class="more">+${n-12} more</span>`:'');
+let shape='';
+function drawEditor(){
+ const c=cur(),now=[c.id,...c.pools.map(p=>p.id+p.t)].join();
+ if(now!==shape){shape=now;$('edit').innerHTML=`<div class="cp"><div class="hd"><h3>Control plane</h3><label class="lock"><input type="checkbox" id="cpe">Change values</label></div><fieldset id="cpf" aria-label="Control plane values">${['cn','cc','cm','cd'].map(row).join('')}</fieldset></div>
+<div role="group" aria-label="${POOL[c.kind]}"><div class="hd"><h3>Workers: ${POOL[c.kind]}</h3></div>${['wn','wc','wm','wd'].map(row).join('')}<div class="row need"><span>NKP licenses</span><b id="licw"></b></div></div>`+c.pools.map(p=>`<div role="group" aria-label="${T[p.t]}"><div class="hd"><h3>Workers: ${T[p.t]}</h3><button class="rm" data-rm="${p.id}">Remove</button></div><div class="row"><label for="${p.id}-name">Pool name</label><input class="txt" id="${p.id}-name" maxlength="30" autocomplete="off" spellcheck="false"></div>${Object.keys(Q).filter(k=>k!=='g'||p.t==='gpu').map(k=>step(`${p.id}-${k}`,Q[k],`data-p="${p.id}" data-q="${k}"`)).join('')}${p.t==='gpu'?`<div class="row"><label for="${p.id}-gm">GPU model</label><input class="txt" id="${p.id}-gm" maxlength="40" placeholder="Name in Prism" autocomplete="off"></div>`:''}<div class="row need"><span>NKP licenses</span><b id="${p.id}-lic"></b></div></div>`).join('')}
+ const set=(id,v)=>{const e=$(id);if(e&&document.activeElement!==e)e.value=v};
+ for(const k in MIN.mgmt)set(k,c[k]);set('cname',c.name);
+ for(const p of c.pools){for(const k of['name','gm',...Object.keys(Q)])set(`${p.id}-${k}`,p[k]);$(p.id+'-lic').textContent=f(p.n*p.c)+' vCPU'}
+ $('kind').textContent=KIND[c.kind];$('cpe').checked=c.cpe;$('cpf').disabled=!c.cpe;$('licw').textContent=f(c.wn*c.wc)+' vCPU';
+ $('dup').hidden=c.kind==='mgmt';$('dup').disabled=$('addc').disabled=s.clusters.length>=MAX;
+ document.querySelectorAll('[data-add]').forEach(b=>b.disabled=c.pools.length>=MAX);
 }
-document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+function sums(d){
+ const W=all(d),u=s.up?1:0,add=(fn,cp)=>W.reduce((a,p)=>a+fn(p),cp);
+ return{W,u,run:[add(p=>p.n*p.c,d.cn*d.cc),add(p=>p.n*p.m,d.cn*d.cm),add(p=>p.n*p.d,d.cn*d.cd),add(p=>p.n*p.g,0)],up:[add(p=>p.c,d.cc),add(p=>p.m,d.cm),add(p=>p.d,d.cd),add(p=>p.g,0)].map(x=>x*u),lic:W.reduce((a,p)=>a+p.n*p.c,0),nodes:add(p=>p.n,d.cn)};
+}
+function total(d){
+ const each=d.clusters.map(sums),sum=k=>[0,1,2,3].map(i=>each.reduce((a,x)=>a+x[k][i],0)),run=sum('run'),up=sum('up');
+ return{each,run,up,need:run.map((x,i)=>i===3?x+up[i]:Math.ceil((x+up[i])*(100+d.hr)/100)),lic:each.reduce((a,x)=>a+x.lic,0)};
+}
+function warn(c){
+ const w=c.kind==='mgmt'?'platform':'default pool',M=MIN[c.kind],L={cn:'control plane nodes',cc:'vCPU per control plane node',cm:'GiB memory per control plane node',cd:'GiB disk per control plane node',wn:`${POOL[c.kind]} nodes`,wc:`vCPU per ${w} worker`,wm:`GiB memory per ${w} worker`,wd:`GiB disk per ${w} worker`};
+ const bad=Object.keys(L).filter(k=>c[k]<M[k]).map(k=>`${c.name}: below the minimum. ${c[k]} ${L[k]}, needs ${M[k]}.`);
+ if(c.cn%2===0)bad.push(`${c.name}: use an odd number of control plane nodes. ${c.cn} tolerates no more failures than ${c.cn-1}.`);
+ const n=c.pools.map(p=>p.name);if(new Set(n).size<n.length)bad.push(`${c.name}: two node pools have the same name.`);
+ return bad;
+}
+function draw(){
+ const c=cur(),{each,run,need,lic}=total(s),W=all(c),many=s.clusters.length>1;
+ drawEditor();if(document.activeElement!==$('hr'))$('hr').value=s.hr;$('up').checked=s.up;
+ $('cpu').textContent=f(run[0]);$('mem').textContent=f(run[1]);$('lic').textContent=f(lic);$('gpu').textContent=f(run[3]);$('gpub').hidden=!run[3];
+ $('list').innerHTML=s.clusters.map((x,i)=>`<div class="ci"><button class="cl" data-sel="${x.id}" aria-pressed="${x.id===c.id}"><b>${x.name}<small>${KIND[x.kind]}</small></b><span>${f(each[i].run[0])} vCPU</span><span>${f(each[i].run[1])} GiB</span><span>${f(each[i].lic)} licenses</span></button>${i?`<button class="rmc" data-rmc="${x.id}" aria-label="Remove ${x.name}">Remove</button>`:''}</div>`).join('');
+ $('rack').innerHTML=[{name:'Control plane',n:c.cn,c:c.cc,m:c.cm,g:0},...W.map(p=>({...p,name:'Workers, '+p.name}))].map(p=>`<div><b>${p.name}: ${pl(p.n,'VM')}, ${f(p.n*p.c)} vCPU, ${f(p.n*p.m)} GiB${p.g?`, ${pl(p.n*p.g,'GPU')}`:''}</b><div class="vms">${vms(p.n,p.c,p.m,p.g)}</div></div>`).join('');
+ $('eq').innerHTML=s.clusters.flatMap(x=>all(x).map(p=>`<div class="lr"><b>${x.name}, ${p.name}</b><span>${pl(p.n,'node')} × ${p.c} vCPU</span><span class="n">${f(p.n*p.c)}</span></div>`)).join('')+`<div class="lr sum"><b>vCPU licenses required</b><span></span><span class="n">${f(lic)}</span></div>`;
+ const bad=s.clusters.flatMap(warn),names=s.clusters.map(x=>x.name);if(new Set(names).size<names.length)bad.push('Two clusters have the same name. Give each cluster its own name.');
+ const ok=bad.length?[]:[many?'Every cluster meets the Pro and Ultimate minimums.':'Meets every Pro and Ultimate minimum.'];
+ if(s.clusters.some(x=>x.pools.length))ok.push('App and GPU pools have no set minimum here. Size them for your workloads.');
+ $('checks').innerHTML=bad.map(x=>`<li class="bad">${x}</li>`).join('')+ok.map(x=>`<li>${x}</li>`).join('');
+ const why=`${s.hr}% headroom${s.up?' and upgrade VMs':''}`;
+ $('figs').innerHTML=[['vCPU to reserve',f(need[0]),why],['Memory to reserve',f(need[1])+' GiB',why],['Node disk to reserve',f(need[2])+' GiB',`${f(run[2])} GiB for the running nodes`],...(run[3]?[['GPUs to reserve',f(need[3]),s.up?'Includes upgrade VMs, no headroom':'No headroom added']]:[]),[`${c.name}, one ${POOL[c.kind]} worker down`,`${f((c.wn-1)*c.wc)} vCPU`,`${f((c.wn-1)*c.wm)} GiB left in that pool`]].map(x=>`<div>${x[0]}<div class="n">${x[1]}</div><small>${x[2]}</small></div>`).join('');
+ try{localStorage.setItem('nkp-sizing-4',JSON.stringify(s))}catch{}
+}
+const nextId=()=>'c'+(1+Math.max(0,...s.clusters.map(c=>+c.id.slice(1)),gone?.c?+gone.c.id.slice(1):0));
+const freeName=(base,list)=>{let n=base,i=2;while(list.includes(n))n=`${base.slice(0,26)}-${i++}`;return n};
+const say=(id,name)=>{for(const i of['pmsg','cmsg','msg'])$(i).textContent='';if(name)$(id).innerHTML=`Removed ${name}. <button class="rm" data-undo>Undo</button>`};
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const D=b.dataset;
  if(b.id==='xlsx'){exportXlsx(b);return}
- if(b.id==='reset')s={...s,...P};
- else if(b.dataset.k){const k=b.dataset.k;s=clean({...s,[k]:s[k]+b.dataset.d*F[k][3]})}
- else if(b.id==='copy'){navigator.clipboard.writeText($('out').textContent).then(()=>b.textContent='Copied',()=>b.textContent='Select and copy below');setTimeout(()=>b.textContent='Copy flags',2000);return}
+if(b.id==='reset'){const old=s;document.activeElement?.blur();s={v:4,hr:20,up:false,cur:'c0',clusters:[fresh('mgmt','c0','nkp-mgmt')]};
+  gone={all:old};say();$('msg').innerHTML='Back to one management cluster at the minimums. <button class="rm" data-undo>Undo</button>'}
+ else if(D.sel)s={...s,cur:D.sel};
+ else if((b.id==='addc'||b.id==='dup')&&s.clusters.length<MAX){const id=nextId(),used=s.clusters.map(c=>c.name),c=b.id==='dup'?{...structuredClone(cur()),id,name:freeName(cur().name,used)}:fresh('managed',id,NAMES.find(n=>!used.includes(n))??freeName('cluster',used));s={...s,cur:id,clusters:[...s.clusters,c]};gone=null;say()}
+ else if(D.rmc){const i=s.clusters.findIndex(c=>c.id===D.rmc);if(i>0){gone={i,c:s.clusters[i]};s={...s,clusters:s.clusters.filter(c=>c.id!==gone.c.id),cur:s.cur===gone.c.id?s.clusters[i-1].id:s.cur};say('cmsg',gone.c.name)}}
+ else if(D.add&&cur().pools.length<MAX){const c=cur(),id='p'+(1+Math.max(0,...c.pools.map(p=>+p.id.slice(1))));setCur({pools:[...c.pools,cleanPool({...NEW[D.add],id,t:D.add,name:freeName(D.add+'-pool',c.pools.map(p=>p.name))},0)]});gone=null;say()}
+ else if(D.rm){const c=cur(),i=c.pools.findIndex(p=>p.id===D.rm);gone={i,p:c.pools[i],on:c.id};setCur({pools:c.pools.filter(p=>p.id!==D.rm)});say('pmsg',gone.p.name)}
+ else if('undo' in D&&gone){const g=gone;if(g.all)s=g.all;else if(g.c){const a=[...s.clusters];a.splice(g.i,0,g.c);s={...s,clusters:a.slice(0,MAX),cur:g.c.id}}else if(s.clusters.some(c=>c.id===g.on)){s={...s,cur:g.on};const a=[...cur().pools];a.splice(g.i,0,g.p);setCur({pools:a.slice(0,MAX)})}gone=null;say()}
+ else if((D.k||D.p)&&gone?.all&&(gone=null,say(),0));
+ else if(D.k==='hr')s={...s,hr:lim(F.hr,s.hr+D.d*F.hr[3])};
+ else if(D.k)setCur({[D.k]:lim(F[D.k],cur()[D.k]+D.d*F[D.k][3])});
+ else if(D.p)setPool(D.p,D.q,cur().pools.find(p=>p.id===D.p)[D.q]+D.d*Q[D.q][3]);
  draw()});
-$('edit').addEventListener('input',e=>{const t=e.target;if(t.id==='up')s.up=t.checked;else if(t.value!=='')s=clean({...s,[t.id]:+t.value});draw()});
-$('edit').addEventListener('focusout',e=>{if(F[e.target.id])e.target.value=s[e.target.id]});
+function setPool(id,k,v){setCur({pools:cur().pools.map(p=>p.id!==id?p:{...p,[k]:k==='name'?slug(v)||p.t+'-pool':k==='gm'?gname(v):lim(Q[k],v)})})}
+document.addEventListener('input',e=>{if(gone?.all){gone=null;say()}const t=e.target,m=/^(p\d+)-(\w+)$/.exec(t.id);
+ if(t.id==='up')s={...s,up:t.checked};else if(t.id==='cpe')setCur({cpe:t.checked});else if(t.id==='cname')setCur({name:cname(t.value)});
+ else if(m){if(t.type==='text'||t.value!=='')setPool(m[1],m[2],t.type==='text'?t.value:+t.value)}
+ else if(t.value!==''&&F[t.id]){const v=lim(F[t.id],+t.value);t.id==='hr'?s={...s,hr:v}:setCur({[t.id]:v})}draw()});
+document.addEventListener('focusout',e=>{const t=e.target,m=/^(p\d+)-(\w+)$/.exec(t.id);if(t.id==='hr')t.value=s.hr;else if(t.id==='cname')t.value=cur().name;else if(F[t.id])t.value=cur()[t.id];else if(m){const p=cur().pools.find(p=>p.id===m[1]);if(p)t.value=p[m[2]]}});
 // Excel export: one sheet with live formulas, so the plan can be changed in Excel too.
 let lib;
 const loadLib=()=>lib??=new Promise((ok,no)=>{const e=document.createElement('script');e.src='https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js';e.onload=()=>ok(window.ExcelJS);e.onerror=()=>{lib=null;e.remove();no(Error('library'))};document.head.append(e)});
 async function book(d){
- const X=await loadLib(),wb=new X.Workbook(),w=wb.addWorksheet('NKP sizing',{views:[{showGridLines:false}],pageSetup:{orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0}});
- const {cn,cc,cm,cd,wn,wc,wm,wd,hr}=d,u=d.up?1:0,F=(formula,result)=>({formula,result});
+ const X=await loadLib(),wb=new X.Workbook(),R=(formula,result)=>({formula,result}),{each,run,up,need,lic}=total(d),u=d.up?1:0;
  const fill=c=>({type:'pattern',pattern:'solid',fgColor:{argb:c}}),line={style:'thin',color:{argb:'FFB9CFC3'}};
- const put=(n,v)=>{v.forEach((x,i)=>{const c=w.getCell(n,i+1);c.value=x;c.border={bottom:line};if(i)c.alignment={horizontal:'right'};if(typeof x==='number'||x?.formula)c.numFmt='#,##0'})};
- const head=(n,v)=>{put(n,v);v.forEach((_,i)=>{const c=w.getCell(n,i+1);c.fill=fill('FF0B0B10');c.font={bold:true,color:{argb:'FFFFFFFF'}};c.alignment={horizontal:i?'right':'left',vertical:'middle',wrapText:true}});w.getRow(n).height=32};
- const strong=(n,k)=>{for(let i=1;i<=k;i++){const c=w.getCell(n,i);c.font={bold:true};c.fill=fill('FFB9EBD3')}};
- const input=a=>{const c=w.getCell(a);c.font={color:{argb:'FF0000FF'}};c.fill=fill('FFEAFAF2')};
- w.columns=[34,13,13,15,13,13,15,13].map(width=>({width}));
- w.getCell('A1').value='NKP self-managed cluster sizing';w.getCell('A1').font={bold:true,size:16};
- w.getCell('A2').value='Management cluster on Nutanix AHV, Pro or Ultimate. Change the blue cells and the totals update.';
- head(4,['Node type','Nodes','vCPU per node','Memory per node (GiB)','Disk per node (GiB)','Total vCPU','Total memory (GiB)','Total disk (GiB)']);
- const A=[cn*cc,cn*cm,cn*cd],B=[wn*wc,wn*wm,wn*wd],tot=A.map((x,i)=>x+B[i]),up=[cc+wc,cm+wm,cd+wd].map(x=>x*u);
- const rowT=(n,q)=>['C','D','E'].map((c,i)=>F(`B${n}*${c}${n}`,q[i]));
- put(5,['Control plane',cn,cc,cm,cd,...rowT(5,A)]);put(6,['Workers',wn,wc,wm,wd,...rowT(6,B)]);
- put(7,['Cluster total',F('SUM(B5:B6)',cn+wn),null,null,null,...['F','G','H'].map((c,i)=>F(`SUM(${c}5:${c}6)`,tot[i]))]);strong(7,8);
- for(const a of ['B5','C5','D5','E5','B6','C6','D6','E6','B10','B11','B12'])input(a);
- head(9,['Planning allowance','Value']);
- put(10,['Headroom',hr/100]);w.getCell('B10').numFmt='0%';put(11,['Extra control plane VMs in an upgrade',u]);put(12,['Extra worker VMs in an upgrade',u]);
- head(14,['Reserve on the Nutanix cluster','vCPU','Memory (GiB)','Disk (GiB)']);
- const all=tot.map((x,i)=>Math.ceil((x+up[i])*(100+hr)/100)),C=['B','C','D'],src=['C','D','E'],ts=['F','G','H'];
- put(15,['Running nodes',...ts.map((c,i)=>F(`${c}7`,tot[i]))]);
- put(16,['Upgrade VMs',...src.map((c,i)=>F(`$B$11*${c}5+$B$12*${c}6`,up[i]))]);
- put(17,['Headroom',...C.map((c,i)=>F(`${c}18-${c}15-${c}16`,all[i]-tot[i]-up[i]))]);
- put(18,['Total to reserve',...C.map((c,i)=>F(`ROUNDUP(ROUND((${c}15+${c}16)*(1+$B$10),6),0)`,all[i]))]);strong(18,4);
- put(19,['Worker capacity with one worker down',...src.map((c,i)=>F(`MAX(B6-1,0)*${c}6`.replace('B6','$B$6'),Math.max(wn-1,0)*[wc,wm,wd][i]))]);
- head(21,['Minimum check','Planned','Minimum','Result']);
- [['Control plane nodes','B5','cn'],['Control plane vCPU per node','C5','cc'],['Control plane memory per node (GiB)','D5','cm'],['Control plane disk per node (GiB)','E5','cd'],['Worker nodes','B6','wn'],['Worker vCPU per node','C6','wc'],['Worker memory per node (GiB)','D6','wm'],['Worker disk per node (GiB)','E6','wd']].forEach(([t,a,k],i)=>{const n=22+i;put(n,[t,F(a,d[k]),P[k],F(`IF(B${n}>=C${n},"OK","Below minimum")`,d[k]>=P[k]?'OK':'Below minimum')])});
- put(30,['Odd number of control plane nodes',F('B5',cn),null,F('IF(ISODD(B30),"OK","Use an odd number")',cn%2?'OK':'Use an odd number')]);
- w.getColumn(4).width=19;
- w.addConditionalFormatting({ref:'D22:D30',rules:[{type:'expression',priority:1,formulae:['D22<>"OK"'],style:{font:{bold:true,color:{argb:'FFB3261E'}}}}]});
- ['Minimums are for NKP 2.17.','Confirm them on the Nutanix portal for your release.','Headroom and upgrade VMs are planning assumptions, not Nutanix requirements.','Not included: persistent volumes, platform app load and Prism CVM overhead.'].forEach((t,i)=>{const c=w.getCell(32+i,1);c.value=t;c.font={color:{argb:'FF46534C'}}});
+ function sheet(name,title,sub,widths){
+  const w=wb.addWorksheet(name,{views:[{showGridLines:false}],pageSetup:{orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0}});
+  w.columns=widths.map(width=>({width}));w.getCell('A1').value=title;w.getCell('A1').font={bold:true,size:16};w.getCell('A2').value=sub;
+  const put=(n,v)=>v.forEach((x,i)=>{const c=w.getCell(n,i+1);c.value=x;c.border={bottom:line};if(i)c.alignment={horizontal:'right'};if(typeof x==='number'||x?.formula)c.numFmt='#,##0'});
+  const head=(n,v)=>{put(n,v);v.forEach((_,i)=>{const c=w.getCell(n,i+1);c.fill=fill('FF0B0B10');c.font={bold:true,color:{argb:'FFFFFFFF'}};c.alignment={horizontal:i?'right':'left',vertical:'middle',wrapText:true}});w.getRow(n).height=32};
+  const strong=(n,k)=>{for(let i=1;i<=k;i++){const c=w.getCell(n,i);c.font={bold:true};c.fill=fill('FFB9EBD3')}};
+  const input=(n,a,b)=>{for(let i=a;i<=b;i++){const c=w.getCell(n,i);c.font={color:{argb:'FF0000FF'}};c.fill=fill('FFEAFAF2')}};
+  return{w,put,head,strong,input};
+ }
+ const N=d.clusters.length,S=sheet('Summary','NKP cluster sizing','Nutanix AHV, Pro or Ultimate. Change the blue cells here and on each cluster sheet, and every total updates.',[42,24,12,12,14,13,12,16]);
+ const tot=5+N,h=tot+3,uc=h+1,uw=h+2,a=uw+3,seen=[],G='GHIJ'.split('');
+ S.head(4,['Cluster','Type','Nodes','vCPU','Memory (GiB)','Disk (GiB)','GPUs','vCPU licenses']);
+ d.clusters.forEach((c,ci)=>{
+  const {W,run,up,lic,nodes}=each[ci],M=MIN[c.kind],name=freeName(c.name,seen);seen.push(name);
+  const {w,put,head,strong,input}=sheet(name,name,`${KIND[c.kind]}. Change the blue cells and the totals update.`,[42,12,13,19,13,12,12,14,13,12]);
+  const label=p=>`Workers: ${p.name}${p.t==='gpu'&&p.gm.trim()?` (${p.gm.trim()})`:''}`;
+  head(4,['Node type','Nodes','vCPU per node','Memory per node (GiB)','Disk per node (GiB)','GPUs per node','Total vCPU','Total memory (GiB)','Total disk (GiB)','Total GPUs']);
+  [{l:'Control plane',n:c.cn,c:c.cc,m:c.cm,d:c.cd,g:0},...W.map(p=>({...p,l:label(p)}))].forEach((p,i)=>{const n=5+i;put(n,[p.l,p.n,p.c,p.m,p.d,p.g,...['c','m','d','g'].map((k,j)=>R(`B${n}*${'CDEF'[j]}${n}`,p.n*p[k]))]);input(n,2,6)});
+  const last=5+W.length,t=last+1;
+  put(t,['Cluster total',R(`SUM(B5:B${last})`,nodes),null,null,null,null,...G.map((x,i)=>R(`SUM(${x}5:${x}${last})`,run[i]))]);strong(t,10);
+  put(t+1,['Extra VMs during an upgrade',null,null,null,null,null,...'CDEF'.split('').map((x,i)=>R(`Summary!$B$${uc}*${x}5+Summary!$B$${uw}*SUM(${x}6:${x}${last})`,up[i]))]);
+  put(t+2,[`Left in the ${POOL[c.kind]} with one worker down`,null,null,null,null,null,...'CDE'.split('').map((x,i)=>R(`MAX($B$6-1,0)*${x}6`,(c.wn-1)*[c.wc,c.wm,c.wd][i]))]);
+  let n=t+4;head(n,['NKP licenses required','vCPU']);W.forEach((p,i)=>put(n+1+i,[label(p),R(`G${6+i}`,p.n*p.c)]));
+  n+=1+W.length;put(n,['Control plane (no license needed)',0]);const lr=n+1;put(lr,['Total vCPU licenses',R(`SUM(B${n-W.length}:B${n})`,lic)]);strong(lr,2);
+  n=lr+2;head(n,['Minimum check','Planned','Minimum','Result']);const m=n+1,b=POOL[c.kind][0].toUpperCase()+POOL[c.kind].slice(1);
+  [['Control plane nodes','B5','cn'],['Control plane vCPU per node','C5','cc'],['Control plane memory per node (GiB)','D5','cm'],['Control plane disk per node (GiB)','E5','cd'],[b+' nodes','B6','wn'],[b+' vCPU per node','C6','wc'],[b+' memory per node (GiB)','D6','wm'],[b+' disk per node (GiB)','E6','wd']].forEach(([l,x,k],i)=>{const r=m+i;put(r,[l,R(x,c[k]),M[k],R(`IF(B${r}>=C${r},"OK","Below minimum")`,c[k]>=M[k]?'OK':'Below minimum')])});
+  const o=m+8;put(o,['Odd number of control plane nodes',R('B5',c.cn),null,R(`IF(ISODD(B${o}),"OK","Use an odd number")`,c.cn%2?'OK':'Use an odd number')]);
+  w.addConditionalFormatting({ref:`D${m}:D${o}`,rules:[{type:'expression',priority:1,formulae:[`D${m}<>"OK"`],style:{font:{bold:true,color:{argb:'FFB3261E'}}}}]});
+  S.put(5+ci,[name,KIND[c.kind],...[['B'+t,nodes],...G.map((x,i)=>[x+t,run[i]]),['B'+lr,lic]].map(([x,v])=>R(`'${name}'!${x}`,v))]);
+  c.row=t+1;c.sheet=name;
+ });
+ S.put(tot,['All clusters',null,...'CDEFGH'.split('').map((x,i)=>R(`SUM(${x}5:${x}${tot-1})`,[each.reduce((q,x)=>q+x.nodes,0),...run,lic][i]))]);S.strong(tot,8);
+ S.head(h-1,['Planning allowance','Value']);S.put(h,['Headroom (not applied to GPUs)',d.hr/100]);S.w.getCell(h,2).numFmt='0%';
+ S.put(uc,['Extra control plane VMs per cluster in an upgrade',u]);S.put(uw,['Extra VMs per worker pool in an upgrade',u]);for(const x of[h,uc,uw])S.input(x,2,2);
+ S.head(a-1,['Reserve on the Nutanix cluster','vCPU','Memory (GiB)','Disk (GiB)','GPUs']);const C='BCDE'.split('');
+ S.put(a,['Running nodes',...'DEFG'.split('').map((x,i)=>R(x+tot,run[i]))]);
+ S.put(a+1,['Upgrade VMs',...G.map((x,i)=>R(d.clusters.map(c=>`'${c.sheet}'!${x}${c.row}`).join('+'),up[i]))]);
+ S.put(a+2,['Headroom',...C.map((x,i)=>R(`${x}${a+3}-${x}${a}-${x}${a+1}`,need[i]-run[i]-up[i]))]);
+ S.put(a+3,['Total to reserve',...C.map((x,i)=>R(i===3?`${x}${a}+${x}${a+1}`:`ROUNDUP(ROUND((${x}${a}+${x}${a+1})*(1+$B$${h}),6),0)`,need[i]))]);S.strong(a+3,5);
+ ['Minimums match the Nutanix Pro and Ultimate requirements for NKP 2.19, checked 29 December 2026. Check again for other releases.','App and GPU pools have no set minimum here. Size them for your workloads.','Headroom and upgrade VMs are planning assumptions, not Nutanix requirements.','Licenses count the vCPUs of worker nodes in every cluster listed. Control plane nodes need none.','Not included: GPU vendor software licenses, persistent volumes, platform app load and Prism CVM overhead.'].forEach((x,i)=>{const c=S.w.getCell(a+5+i,1);c.value=x;c.font={color:{argb:'FF46534C'}}});
  return new Blob([await wb.xlsx.writeBuffer()],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
 }
 const hosted=!!window.claude?.use,saver=hosted?window.claude.use('downloads').catch(()=>null):null;
 saver?.then(d=>{if(!d)$('xlsx').hidden=true});
 async function exportXlsx(b){
- const filename='nkp-self-managed-sizing.xlsx';b.disabled=true;$('msg').textContent='';
+ const filename='nkp-cluster-sizing.xlsx';b.disabled=true;$('msg').textContent='';
  try{
-  const data=await book({...s});
+  const data=await book(structuredClone(s));
   if(hosted){const d=await saver;if(!d)throw{code:'unavailable'};await d.save({filename,data})}
   else{const a=document.createElement('a');a.href=URL.createObjectURL(data);a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),10000)}
  }catch(e){$('msg').textContent=e?.code==='declined'?'':e?.code==='rate_limited'?'A download is already waiting. Try again in a moment.':e?.message==='library'?'The Excel library did not load. Check your connection and try again.':'Excel download is not available here. Open this page in a desktop browser.'}
  b.disabled=false;
 }
 loadLib().catch(()=>{});
-const start=d=>{let l=null;try{l=JSON.parse(localStorage.getItem('nkp-sizing'))}catch{}const v=d&&d.cn?d:l;s=clean(v&&v.t==='starter'?null:v);draw()};
+const start=d=>{let l=null;try{localStorage.removeItem('nkp-sizing');l=JSON.parse(localStorage.getItem('nkp-sizing-4'))}catch{}
+ const v=[d,l].find(x=>x?.v===4);s=clean(v??null);draw()}; // plans saved by earlier versions are dropped
 const hot=window.claude?.hot;hot?.snapshot?.(()=>s);
 hot?.ready?hot.ready(start):start(hot?.data);
 }
