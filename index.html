@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NKP self-managed sizing</title>
+<meta name="claude:search" content="Sizing calculator for a Nutanix Kubernetes Platform (NKP) self-managed management cluster. Starts from the Pro and Ultimate minimums. Change control plane and worker node counts, vCPU, memory and disk, and see cluster totals, a drawing of every VM, minimum checks and CLI sizing flags, and download the plan as an Excel workbook. White page with a green band. Also called an NKP capacity planner or Kubernetes sizing dashboard.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#07130d);--ink:light-dark(#0b0b10,#eafaf2);--soft:light-dark(#eafaf2,#10251a);--line:light-dark(#b9cfc3,#2c4a3a);--sub:light-dark(#46534c,#a9c4b6);--go:#00a862;--bad:light-dark(#b3261e,#ff9d94)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.n{font-family:"Space Grotesk",Inter,sans-serif;font-weight:500;line-height:1.1;margin:0}
+h2{font-size:26px}h3{font-size:20px}p{margin:0;max-width:68ch}
+.band{padding:clamp(24px,4vw,48px) max(16px,calc((100% - 1160px)/2))}
+button,input{font:inherit;color:inherit}button{cursor:pointer;min-height:44px}[hidden]{display:none!important}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+
+<style>
+.top{padding-bottom:20px}h1{font-size:clamp(32px,5vw,46px)}.top p{color:var(--sub);margin-top:8px}
+.acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}.acts button{padding:0 18px;border:1.5px solid var(--ink);background:none;border-radius:8px;font-weight:600}
+.acts #xlsx{background:var(--ink);color:var(--bg)}.acts button:disabled{opacity:.6}#msg:empty{display:none}
+.hero{background:var(--go);color:#0b0b10}.hero :focus-visible{outline-color:#0b0b10}
+.big{display:flex;flex-wrap:wrap;gap:8px 48px;align-items:end}
+.big .n{font-size:clamp(56px,11vw,112px);line-height:.95;font-weight:700}.big span{display:block;font-weight:600}
+.rack{display:grid;gap:18px;margin-top:28px}.rack b{display:block;margin-bottom:8px}
+.vms{display:flex;flex-wrap:wrap;gap:8px}
+.vm{background:#0b0b10;color:#fff;border-radius:6px;padding:10px;font-size:13px;line-height:1.35;width:112px}
+.cores{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:3px;margin:6px 0}.cores i{height:8px;background:#5df0ae;border-radius:1px}
+.more{align-self:center;font-weight:600}
+</style>
+<header class="band top"><h1>NKP self-managed cluster sizing</h1><p>Management cluster on Nutanix AHV. Starts at the Pro and Ultimate minimums. Adjust the nodes to fit.</p>
+<div class="acts"><button id="xlsx">Download Excel</button><button id="reset">Reset to minimums</button></div><p id="msg" role="status"></p></header>
+<section class="band hero" aria-label="Cluster total"><div class="big" aria-live="polite"><div><div class="n" id="cpu"></div><span>vCPU</span></div><div><div class="n" id="mem"></div><span>GiB memory</span></div></div>
+<div class="rack"><div><b id="cl"></b><div class="vms" id="cv"></div></div><div><b id="wl"></b><div class="vms" id="wv"></div></div></div></section>
+
+<style>
+.edit{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px 48px}
+fieldset{border:0;margin:0;padding:0}legend{font:500 22px "Space Grotesk",Inter,sans-serif;padding:0 0 8px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid var(--line);padding:8px 0}
+.step{display:flex;flex:none}.step button{width:44px;border:1px solid var(--line);background:var(--soft);font-size:20px;line-height:1}
+.step button:first-child{border-radius:8px 0 0 8px}.step button:last-child{border-radius:0 8px 8px 0}
+.step input{width:64px;height:44px;text-align:center;border:1px solid var(--line);border-inline:0;background:var(--bg);border-radius:0;appearance:textfield;-moz-appearance:textfield}
+.step input::-webkit-inner-spin-button{appearance:none;-webkit-appearance:none}
+.row input[type=checkbox]{width:26px;height:26px;accent-color:var(--go);flex:none}
+#checks{list-style:none;margin:24px 0 0;padding:16px 20px;background:var(--soft);border-radius:8px}#checks li+li{margin-top:6px}#checks .bad{color:var(--bad);font-weight:600}
+@media(max-width:640px){.edit{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band"><div class="edit" id="edit"></div><ul id="checks" aria-live="polite"></ul></section>
+
+<style>
+.res{background:var(--soft)}.figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px;margin-top:20px}
+.figs>div{border-top:2px solid var(--ink);padding-top:10px}.figs .n{font-size:26px;margin:4px 0}.figs small{font-size:14px;color:var(--sub);display:block}
+@media(max-width:760px){.figs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.cmd{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px}
+.cmd button{border:0;border-radius:8px;background:var(--ink);color:var(--bg);padding:0 18px;font-weight:600}
+pre{overflow-x:auto;background:#0b0b10;color:#eafaf2;border-radius:8px;padding:16px;font-size:14px;line-height:1.6}
+.src{color:var(--sub);font-size:15px}.src p+p{margin-top:10px}a{color:inherit}
+</style>
+<section class="band res"><h2>What to reserve on the Nutanix cluster</h2><div class="figs" id="figs"></div></section>
+<section class="band"><div class="cmd"><h2>Sizing flags for the NKP CLI</h2><button id="copy">Copy flags</button></div><pre id="out" tabindex="0"></pre>
+<p class="src">Add your Prism endpoint, subnet, VIP, image and storage container flags before running.</p></section>
+<section class="band src" style="border-top:1px solid var(--line)"><p>Minimums are for NKP 2.17. Confirm them against the <a href="https://portal.nutanix.com/page/documents/details?targetId=Nutanix-Kubernetes-Platform-v2_19%3Atop-resource-req-c.html">Nutanix resource requirements</a> for your release.</p>
+<p>Headroom and the upgrade allowance are planning assumptions, not Nutanix requirements. Persistent volumes, load on platform apps and Prism CVM overhead are not included.</p></section>
+
+<script>
+{
+const $=i=>document.getElementById(i);
+const P={cn:3,cc:4,cm:16,cd:80,wn:4,wc:8,wm:32,wd:80};
+const F={cn:['Nodes',1,9,2],cc:['vCPU per node',1,64,2],cm:['Memory per node, GiB',2,512,4],cd:['Disk per node, GiB',40,2000,20],wn:['Nodes',1,100,1],wc:['vCPU per node',1,128,2],wm:['Memory per node, GiB',2,1024,8],wd:['Disk per node, GiB',40,4000,20],hr:['Headroom, %',0,100,5]};
+let s={...P,hr:20,up:true};
+const clean=d=>{const o={...s};if(!d||typeof d!=='object')return o;if(typeof d.up==='boolean')o.up=d.up;for(const k in F)if(Number.isFinite(d[k]))o[k]=Math.min(F[k][2],Math.max(F[k][1],Math.round(d[k])));return o};
+const row=k=>`<div class="row"><label for="${k}">${F[k][0]}</label><div class="step"><button data-k="${k}" data-d="-1" aria-label="Decrease ${F[k][0]}">−</button><input id="${k}" type="number" inputmode="numeric" min="${F[k][1]}" max="${F[k][2]}"><button data-k="${k}" data-d="1" aria-label="Increase ${F[k][0]}">+</button></div></div>`;
+$('edit').innerHTML=`<fieldset><legend>Control plane</legend>${['cn','cc','cm','cd'].map(row).join('')}</fieldset><fieldset><legend>Workers</legend>${['wn','wc','wm','wd'].map(row).join('')}</fieldset><fieldset><legend>Planning allowance</legend>${row('hr')}</fieldset><fieldset><legend>Rolling upgrade</legend><div class="row"><label for="up">Room for one extra control plane and one extra worker VM</label><input type="checkbox" id="up"></div></fieldset>`;
+const f=n=>n.toLocaleString('en-IN');
+const vms=(n,c,m)=>Array.from({length:Math.min(n,12)},()=>`<div class="vm">${c} vCPU<div class="cores">${'<i></i>'.repeat(Math.min(c,32))}</div>${m} GiB</div>`).join('')+(n>12?`<span class="more">+${n-12} more</span>`:'');
+function draw(){
+ const {cn,cc,cm,cd,wn,wc,wm,wd,hr,up}=s,m=P,u=up?1:0,h=1+hr/100;
+ const cpu=cn*cc+wn*wc,mem=cn*cm+wn*wm,disk=cn*cd+wn*wd;
+ const r=(x,a,b)=>Math.ceil(((x+u*(a+b))*(100+hr))/100);
+ for(const k in F)if(document.activeElement!==$(k))$(k).value=s[k];
+ $('up').checked=up;
+ $('cpu').textContent=f(cpu);$('mem').textContent=f(mem);
+ $('cl').textContent=`Control plane: ${cn} VM${cn>1?'s':''}, ${f(cn*cc)} vCPU, ${f(cn*cm)} GiB`;$('wl').textContent=`Workers: ${wn} VM${wn>1?'s':''}, ${f(wn*wc)} vCPU, ${f(wn*wm)} GiB`;
+ $('cv').innerHTML=vms(cn,cc,cm);$('wv').innerHTML=vms(wn,wc,wm);
+ const L={cn:'control plane nodes',cc:'vCPU per control plane node',cm:'GiB memory per control plane node',cd:'GiB disk per control plane node',wn:'worker nodes',wc:'vCPU per worker',wm:'GiB memory per worker',wd:'GiB disk per worker'};
+ const bad=Object.keys(L).filter(k=>s[k]<m[k]).map(k=>`Below the minimum: ${s[k]} ${L[k]}, needs ${m[k]}.`);
+ if(cn%2===0)bad.push(`Use an odd number of control plane nodes. ${cn} tolerates no more failures than ${cn-1}.`);
+ const ok=bad.length?[]:[`Meets every Pro and Ultimate minimum.`];
+ $('checks').innerHTML=bad.map(x=>`<li class="bad">${x}</li>`).join('')+ok.map(x=>`<li>${x}</li>`).join('');
+ $('figs').innerHTML=[['vCPU to reserve',f(r(cpu,cc,wc)),`${hr}% headroom${up?' and upgrade VMs':''}`],['Memory to reserve',f(r(mem,cm,wm))+' GiB',`${hr}% headroom${up?' and upgrade VMs':''}`],['Node disk to reserve',f(r(disk,cd,wd))+' GiB',`${f(disk)} GiB for the running nodes`],['One worker down',wn>1?`${f((wn-1)*wc)} vCPU`:'No workers',wn>1?`${f((wn-1)*wm)} GiB worker memory left`:'Platform apps stop']].map(x=>`<div>${x[0]}<div class="n">${x[1]}</div><small>${x[2]}</small></div>`).join('');
+ $('out').textContent=['nkp create cluster nutanix','  --self-managed',`  --control-plane-replicas ${cn}`,`  --control-plane-vcpus ${cc}`,`  --control-plane-memory ${cm}`,`  --control-plane-disk-size ${cd}`,`  --worker-replicas ${wn}`,`  --worker-vcpus ${wc}`,`  --worker-memory ${wm}`,`  --worker-disk-size ${wd}`].join(' \\\n');
+ try{localStorage.setItem('nkp-sizing',JSON.stringify(s))}catch{}
+}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+ if(b.id==='xlsx'){exportXlsx(b);return}
+ if(b.id==='reset')s={...s,...P};
+ else if(b.dataset.k){const k=b.dataset.k;s=clean({...s,[k]:s[k]+b.dataset.d*F[k][3]})}
+ else if(b.id==='copy'){navigator.clipboard.writeText($('out').textContent).then(()=>b.textContent='Copied',()=>b.textContent='Select and copy below');setTimeout(()=>b.textContent='Copy flags',2000);return}
+ draw()});
+$('edit').addEventListener('input',e=>{const t=e.target;if(t.id==='up')s.up=t.checked;else if(t.value!=='')s=clean({...s,[t.id]:+t.value});draw()});
+$('edit').addEventListener('focusout',e=>{if(F[e.target.id])e.target.value=s[e.target.id]});
+// Excel export: one sheet with live formulas, so the plan can be changed in Excel too.
+let lib;
+const loadLib=()=>lib??=new Promise((ok,no)=>{const e=document.createElement('script');e.src='https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js';e.onload=()=>ok(window.ExcelJS);e.onerror=()=>{lib=null;e.remove();no(Error('library'))};document.head.append(e)});
+async function book(d){
+ const X=await loadLib(),wb=new X.Workbook(),w=wb.addWorksheet('NKP sizing',{views:[{showGridLines:false}],pageSetup:{orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0}});
+ const {cn,cc,cm,cd,wn,wc,wm,wd,hr}=d,u=d.up?1:0,F=(formula,result)=>({formula,result});
+ const fill=c=>({type:'pattern',pattern:'solid',fgColor:{argb:c}}),line={style:'thin',color:{argb:'FFB9CFC3'}};
+ const put=(n,v)=>{v.forEach((x,i)=>{const c=w.getCell(n,i+1);c.value=x;c.border={bottom:line};if(i)c.alignment={horizontal:'right'};if(typeof x==='number'||x?.formula)c.numFmt='#,##0'})};
+ const head=(n,v)=>{put(n,v);v.forEach((_,i)=>{const c=w.getCell(n,i+1);c.fill=fill('FF0B0B10');c.font={bold:true,color:{argb:'FFFFFFFF'}};c.alignment={horizontal:i?'right':'left',vertical:'middle',wrapText:true}});w.getRow(n).height=32};
+ const strong=(n,k)=>{for(let i=1;i<=k;i++){const c=w.getCell(n,i);c.font={bold:true};c.fill=fill('FFB9EBD3')}};
+ const input=a=>{const c=w.getCell(a);c.font={color:{argb:'FF0000FF'}};c.fill=fill('FFEAFAF2')};
+ w.columns=[34,13,13,15,13,13,15,13].map(width=>({width}));
+ w.getCell('A1').value='NKP self-managed cluster sizing';w.getCell('A1').font={bold:true,size:16};
+ w.getCell('A2').value='Management cluster on Nutanix AHV, Pro or Ultimate. Change the blue cells and the totals update.';
+ head(4,['Node type','Nodes','vCPU per node','Memory per node (GiB)','Disk per node (GiB)','Total vCPU','Total memory (GiB)','Total disk (GiB)']);
+ const A=[cn*cc,cn*cm,cn*cd],B=[wn*wc,wn*wm,wn*wd],tot=A.map((x,i)=>x+B[i]),up=[cc+wc,cm+wm,cd+wd].map(x=>x*u);
+ const rowT=(n,q)=>['C','D','E'].map((c,i)=>F(`B${n}*${c}${n}`,q[i]));
+ put(5,['Control plane',cn,cc,cm,cd,...rowT(5,A)]);put(6,['Workers',wn,wc,wm,wd,...rowT(6,B)]);
+ put(7,['Cluster total',F('SUM(B5:B6)',cn+wn),null,null,null,...['F','G','H'].map((c,i)=>F(`SUM(${c}5:${c}6)`,tot[i]))]);strong(7,8);
+ for(const a of ['B5','C5','D5','E5','B6','C6','D6','E6','B10','B11','B12'])input(a);
+ head(9,['Planning allowance','Value']);
+ put(10,['Headroom',hr/100]);w.getCell('B10').numFmt='0%';put(11,['Extra control plane VMs in an upgrade',u]);put(12,['Extra worker VMs in an upgrade',u]);
+ head(14,['Reserve on the Nutanix cluster','vCPU','Memory (GiB)','Disk (GiB)']);
+ const all=tot.map((x,i)=>Math.ceil((x+up[i])*(100+hr)/100)),C=['B','C','D'],src=['C','D','E'],ts=['F','G','H'];
+ put(15,['Running nodes',...ts.map((c,i)=>F(`${c}7`,tot[i]))]);
+ put(16,['Upgrade VMs',...src.map((c,i)=>F(`$B$11*${c}5+$B$12*${c}6`,up[i]))]);
+ put(17,['Headroom',...C.map((c,i)=>F(`${c}18-${c}15-${c}16`,all[i]-tot[i]-up[i]))]);
+ put(18,['Total to reserve',...C.map((c,i)=>F(`ROUNDUP(ROUND((${c}15+${c}16)*(1+$B$10),6),0)`,all[i]))]);strong(18,4);
+ put(19,['Worker capacity with one worker down',...src.map((c,i)=>F(`MAX(B6-1,0)*${c}6`.replace('B6','$B$6'),Math.max(wn-1,0)*[wc,wm,wd][i]))]);
+ head(21,['Minimum check','Planned','Minimum','Result']);
+ [['Control plane nodes','B5','cn'],['Control plane vCPU per node','C5','cc'],['Control plane memory per node (GiB)','D5','cm'],['Control plane disk per node (GiB)','E5','cd'],['Worker nodes','B6','wn'],['Worker vCPU per node','C6','wc'],['Worker memory per node (GiB)','D6','wm'],['Worker disk per node (GiB)','E6','wd']].forEach(([t,a,k],i)=>{const n=22+i;put(n,[t,F(a,d[k]),P[k],F(`IF(B${n}>=C${n},"OK","Below minimum")`,d[k]>=P[k]?'OK':'Below minimum')])});
+ put(30,['Odd number of control plane nodes',F('B5',cn),null,F('IF(ISODD(B30),"OK","Use an odd number")',cn%2?'OK':'Use an odd number')]);
+ w.getColumn(4).width=19;
+ w.addConditionalFormatting({ref:'D22:D30',rules:[{type:'expression',priority:1,formulae:['D22<>"OK"'],style:{font:{bold:true,color:{argb:'FFB3261E'}}}}]});
+ ['Minimums are for NKP 2.17.','Confirm them on the Nutanix portal for your release.','Headroom and upgrade VMs are planning assumptions, not Nutanix requirements.','Not included: persistent volumes, platform app load and Prism CVM overhead.'].forEach((t,i)=>{const c=w.getCell(32+i,1);c.value=t;c.font={color:{argb:'FF46534C'}}});
+ return new Blob([await wb.xlsx.writeBuffer()],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+}
+const hosted=!!window.claude?.use,saver=hosted?window.claude.use('downloads').catch(()=>null):null;
+saver?.then(d=>{if(!d)$('xlsx').hidden=true});
+async function exportXlsx(b){
+ const filename='nkp-self-managed-sizing.xlsx';b.disabled=true;$('msg').textContent='';
+ try{
+  const data=await book({...s});
+  if(hosted){const d=await saver;if(!d)throw{code:'unavailable'};await d.save({filename,data})}
+  else{const a=document.createElement('a');a.href=URL.createObjectURL(data);a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),10000)}
+ }catch(e){$('msg').textContent=e?.code==='declined'?'':e?.code==='rate_limited'?'A download is already waiting. Try again in a moment.':e?.message==='library'?'The Excel library did not load. Check your connection and try again.':'Excel download is not available here. Open this page in a desktop browser.'}
+ b.disabled=false;
+}
+loadLib().catch(()=>{});
+const start=d=>{let l=null;try{l=JSON.parse(localStorage.getItem('nkp-sizing'))}catch{}const v=d&&d.cn?d:l;s=clean(v&&v.t==='starter'?null:v);draw()};
+const hot=window.claude?.hot;hot?.snapshot?.(()=>s);
+hot?.ready?hot.ready(start):start(hot?.data);
+}
+</script></body></html>
